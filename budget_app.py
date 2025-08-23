@@ -1,9 +1,67 @@
 import dash
 from dash import dcc, html
 import plotly.express as px
+import plotly.graph_objects as go
 import pandas as pd
 import argparse
 import os
+
+legend = {
+
+    "Income Categories": [
+        "Other Income",
+        "Paychecks/Salary",
+    ],
+    "Savings Categories": [
+        "Savings",
+        "Investment Income",
+        "Retirement Contributions",
+    ],
+    "Nescessary Categories": [
+        "Business",
+        "Education",
+        "Groceries",
+        "Gym",
+        "Healthcare/Medical",
+        "Home Maintenance",
+        "Laundry",
+        "Personal Care",
+        "Public Transport",
+        "Rent",
+        "Taxes",
+    ],
+
+    "Unescessary Categories": [
+        "Coffee Shops",
+        "Clothing/Shoes",
+        "Electronics",
+        "Entertainment",
+        "Gasoline/Fuel",
+        "Gifts",
+        "Hobbies",
+        "Home Improvement",
+        "Music",
+        "Parking",
+        "Restaurants",
+        "Travel"
+    ],
+
+    "Transfer Categories" : [
+        "Transfers",
+        "Securities Trades",
+        "Credit Card Payments",
+    ],
+
+    "Buckets": [
+        "Unnecessary",
+        "Necessary",
+        "Total Transfers",
+        "Total Savings",
+        "Income",
+        "Reimbursements",
+        "Expenses"
+    ]
+}
 
 
 def create_summaries(df):
@@ -111,7 +169,94 @@ def create_figs(summaries):
 
     return {"income_fig": income_fig, "expenses_fig": expenses_fig, "cashflow_fig": cashflow_fig}
 
-# Dash layout
+def summarize_income_expenses(df):
+
+    # Drop rows with missing Category or Amount
+    df_clean = df.dropna(subset=["Amount", "Category"]).copy()
+
+    # Create Expenses and Income columns directly from Amount
+    df_clean["Expenses"] = df_clean["Amount"].apply(lambda x: x if x < 0 else 0)
+    df_clean["Income"] = df_clean["Amount"].apply(lambda x: x if x > 0 else 0)
+    df_clean["Net"] = df_clean["Expenses"] + df_clean['Income']
+
+    # Group by Category and sum
+    summary = df_clean.groupby("Category")[["Expenses", "Income", "Net"]].sum().reset_index()
+
+    return summary
+
+def create_sankey(df):
+
+    summary = summarize_income_expenses(df)
+
+    label_list = legend['Income Categories'] + legend['Savings Categories'] + \
+                    legend['Nescessary Categories'] + legend['Buckets'] + legend["Transfer Categories"] +\
+                    legend["Unescessary Categories"]
+
+    # Create the edges as a list of touples
+
+    edges = []
+
+    for cat in legend['Income Categories']:
+        
+        if cat not in summary["Category"].values:
+            continue
+        
+        amt = summary.loc[summary["Category"] == cat, "Income"].item()
+        edges.append((label_list.index(cat), label_list.index('Income'), amt)) 
+    
+    for cat in legend['Savings Categories']:
+
+        if cat not in summary["Category"].values:
+            continue
+
+        amt = summary.loc[summary["Category"] == cat, "Income"].item()
+        edges.append((label_list.index(cat), label_list.index('Total Savings'), amt))
+
+    for cat in legend['Nescessary Categories']:
+
+        if cat not in summary["Category"].values:
+            continue
+
+        amt = summary.loc[summary["Category"] == cat, "Expenses"].item() * -1
+        edges.append((label_list.index(cat), label_list.index('Expenses'), amt)) 
+
+    for cat in legend['Unescessary Categories']:
+
+        if cat not in summary["Category"].values:
+            continue
+
+        amt = summary.loc[summary["Category"] == cat, "Expenses"].item() * -1
+        edges.append((label_list.index(cat), label_list.index('Expenses'), amt)) 
+
+    for cat in legend['Transfer Categories']:
+
+        if cat not in summary["Category"].values:
+            continue
+
+        amt = summary.loc[summary["Category"] == cat, "Expenses"].item() * -1
+        edges.append((label_list.index(cat), label_list.index('Total Transfers'), amt)) 
+    
+
+
+    fig = go.Figure(data=[go.Sankey(
+        node = dict(
+            pad = 15,
+            thickness = 20,
+            line = dict(color = "black", width = 0.5),
+            label = label_list,
+            color = "blue"
+        ),
+        link = dict(
+            source = [entry[0] for entry in edges], # indices correspond to labels, eg A1, A2, A1, B1, ...
+            target = [entry[1] for entry in edges],
+            value = [entry[2] for entry in edges]
+        )
+        )])
+
+    fig.update_layout(title_text="Basic Sankey Diagram", font_size=10)
+    fig.show()
+    return
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -143,6 +288,7 @@ def main():
     summaries = create_summaries(df)
     figs = create_figs(summaries)
     
+    # Dash layout
     app.layout = html.Div([
         html.H1("Monthly Cashflow Dashboard"),
 
@@ -158,7 +304,7 @@ def main():
         ])
     ])
 
-
+    create_sankey(df)
     app.run(debug=True)
 
 if __name__ == "__main__":
